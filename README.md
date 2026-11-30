@@ -335,3 +335,15 @@ During development, the following proprietary tools were analyzed to understand 
 | Checkm8.info Software | 9.5 | Two-section architecture (A5-A11 vs A12+), DFU exploit flow, FActivation protocol, offline bypass method, bundled go-ios binary, ipwndfu payloads |
 | iRemoveTools | 9.5 | A12+ activation APIs, signal vs no-signal handling, MobileDeviceFramework usage, mobileactivationd interaction |
 
+---
+
+## Local fork notes: DFU → recovery fix
+
+This fork contains targeted fixes for A5–A11 / checkm8 runs where the device was being dropped from DFU into recovery mode instead of staying in pwned DFU.
+
+1. **TLBI callback list pointer** (`src/exploit/checkm8_patch.c`): `dfu_callback_t.next` now points to `insecure_memory_base`, matching upstream gaster. The ROP chain is written at `insecure_memory_base + offsetof(dfu_callback_t, callback)` (`base + 0x20`), so the old pointer skipped the callback header and prevented the shellcode from running.
+2. **Guarded final USB reset**: `libusb_reset_device()` is now sent only when the UAF overwrite and MANIFEST-state transitions were confirmed. On native USB, a timeout or short transfer aborts the stage and leaves the device in DFU for a clean retry instead of booting into recovery. WSL/usbipd timeouts remain tolerated because usbipd drops STATUS ACKs.
+3. **Strict payload transfer checks**: payload chunks now fail on short writes or native USB timeouts instead of being silently treated as success.
+
+> **A12+ note:** `path_b` intentionally sends `DFU_ABORT` and waits for recovery PID `0x1281`. That DFU → recovery transition is by design and is not changed by this fork.
+
